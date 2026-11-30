@@ -205,6 +205,24 @@ export function draftPathFor(mailbox, graphId, replyAll) {
   return `/users/${encodeURIComponent(mailbox)}/messages/${encodeURIComponent(graphId)}/${action}`;
 }
 
+// Graph's webLink opens the item in the SIGNED-IN user's own mailbox, where a
+// shared-mailbox item doesn't exist ("This message might have been moved or
+// deleted"). Point it at the shared mailbox's deeplink instead.
+export function sharedMailboxLink(mailbox, webLink) {
+  if (!webLink || !mailbox) return webLink || null;
+  try {
+    const itemId = new URL(webLink).searchParams.get("ItemID");
+    if (!itemId) return webLink;
+    return `https://outlook.office.com/mail/${mailbox}/deeplink/read/${encodeURIComponent(itemId)}`;
+  } catch {
+    return webLink;
+  }
+}
+
+function withSharedLinks(mailbox, rows) {
+  return (rows || []).map((r) => (r && r.web_link ? { ...r, web_link: sharedMailboxLink(mailbox, r.web_link) } : r));
+}
+
 function escapeHtml(s) {
   return String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 }
@@ -433,7 +451,7 @@ export function buildMailboxRouter(deps = {}) {
         .eq("connection_id", conn.id).eq("conversation_id", conversationId)
         .order("created_at", { ascending: false });
       if (dErr) return res.status(500).json({ error: dErr.message });
-      res.json({ thread: shapeThread(thread), messages, drafts: drafts || [] });
+      res.json({ thread: shapeThread(thread), messages: withSharedLinks(conn.mailbox, messages), drafts: withSharedLinks(conn.mailbox, drafts) });
     } catch (e) {
       res.status(500).json({ error: e.message });
     }
@@ -994,11 +1012,11 @@ export function buildMailboxRouter(deps = {}) {
         // The Outlook draft exists; only our record of it failed.
         console.warn("[FPX-MAILBOX] draft row insert failed:", error.message);
         return res.json({
-          draft: { id: null, conversation_id: draftRow.conversation_id, reply_to_message_id: msg.id, web_link: draftRow.web_link, body: v.body, ai_generated: v.ai_generated, reply_all: v.reply_all, created_by: draftRow.created_by, created_at: new Date().toISOString() },
+          draft: { id: null, conversation_id: draftRow.conversation_id, reply_to_message_id: msg.id, web_link: sharedMailboxLink(conn.mailbox, draftRow.web_link), body: v.body, ai_generated: v.ai_generated, reply_all: v.reply_all, created_by: draftRow.created_by, created_at: new Date().toISOString() },
           warning: `Draft created in Outlook, but FPX could not record it: ${error.message}`,
         });
       }
-      res.json({ draft: data });
+      res.json({ draft: data ? withSharedLinks(conn.mailbox, [data])[0] : data });
     } catch (e) {
       res.status(errStatus(e, 502)).json({ error: e.message });
     }
