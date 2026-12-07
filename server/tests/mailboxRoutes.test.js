@@ -658,3 +658,23 @@ describe("mailbox linking routes over HTTP", () => {
     });
   });
 });
+
+// ---------- shared-mailbox Outlook links ----------
+import { sharedMailboxLink as _sharedLink } from "../routes/mailbox.js";
+import _assertLink from "node:assert/strict";
+import { test as _testLink } from "node:test";
+
+_testLink("sharedMailboxLink: opens the item inside the shared mailbox, not the signed-in user's", () => {
+  const web = "https://outlook.office365.com/owa/?ItemID=AAkALgAAAAAAHYQDEapmEc2byACqAC%2FEWg0A3ostF9YmrkWHgQVLB7h1hAAAT%2BXSIAAA&exvsurl=1&viewmodel=ReadMessageItem";
+  _assertLink.equal(
+    _sharedLink("freightsupport@freightpop.com", web),
+    "https://outlook.office.com/mail/freightsupport@freightpop.com/deeplink/read/AAkALgAAAAAAHYQDEapmEc2byACqAC%2FEWg0A3ostF9YmrkWHgQVLB7h1hAAAT%2BXSIAAA",
+  );
+});
+
+_testLink("sharedMailboxLink: leaves missing or unparseable links alone", () => {
+  _assertLink.equal(_sharedLink("a@b.com", null), null);
+  _assertLink.equal(_sharedLink("a@b.com", "not a url"), "not a url");
+  _assertLink.equal(_sharedLink("a@b.com", "https://x.com/?foo=1"), "https://x.com/?foo=1");
+  _assertLink.equal(_sharedLink(null, "https://x.com/?ItemID=1"), "https://x.com/?ItemID=1");
+});
